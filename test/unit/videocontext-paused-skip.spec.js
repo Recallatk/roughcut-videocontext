@@ -4,7 +4,8 @@
  * Covers:
  * - Simple paused graph (no processing nodes) skips render-graph pass after
  *   all source paused frames have been uploaded.
- * - Paused graph with a processing node always composites (never skips).
+ * - Paused graph with a processing node also skips once its frame is drawn
+ *   (issue #11; see videocontext-idle-render.spec.js for redraw triggers).
  * - clearTexture deduplication: only called once when a source exits its
  *   timeline window, not on every subsequent _update tick.
  */
@@ -52,6 +53,8 @@ function makeFakeProcessingNode() {
         destroyed: false,
         _update: vi.fn(),
         _render: vi.fn(),
+        _hasRenderStateChanged: vi.fn(() => false),
+        _commitRenderState: vi.fn(),
         destroy: vi.fn()
     };
 }
@@ -77,12 +80,12 @@ describe("Paused compositor skip", () => {
         ctx._sourceNodes = [src];
         ctx._processingNodes = [];
 
-        // Wire a minimal render graph so we can detect if the topology pass runs.
-        // If the skip works, RenderGraph.getInputlessNodes should never be called.
-        const getInputlessSpy = vi.spyOn(RenderGraph, "getInputlessNodes");
-
         ctx._state = VideoContext.STATE.PAUSED;
         ctx._currentTime = 1;
+        ctx.update(0.016); // first pass draws the initial frame
+
+        // If the skip works, RenderGraph.getInputlessNodes should not be called again.
+        const getInputlessSpy = vi.spyOn(RenderGraph, "getInputlessNodes");
         ctx.update(0.016);
 
         expect(getInputlessSpy).not.toHaveBeenCalled();
@@ -131,7 +134,7 @@ describe("Paused compositor skip", () => {
         getInputlessSpy.mockRestore();
     });
 
-    test("paused graph with processing nodes always composites even when sources are _renderPaused", () => {
+    test("paused graph with processing nodes skips once its frame is drawn", () => {
         const ctx = new VideoContext(canvas, undefined, { manualUpdate: true });
 
         const src = makeFakeSource({
@@ -144,14 +147,14 @@ describe("Paused compositor skip", () => {
         ctx._sourceNodes = [src];
         ctx._processingNodes = [procNode];
 
-        const getInputlessSpy = vi.spyOn(RenderGraph, "getInputlessNodes");
-
         ctx._state = VideoContext.STATE.PAUSED;
         ctx._currentTime = 1;
         ctx.update(0.016);
 
-        // Should NOT skip — processing nodes exist
-        expect(getInputlessSpy).toHaveBeenCalled();
+        const getInputlessSpy = vi.spyOn(RenderGraph, "getInputlessNodes");
+        ctx.update(0.016);
+
+        expect(getInputlessSpy).not.toHaveBeenCalled();
         getInputlessSpy.mockRestore();
     });
 });

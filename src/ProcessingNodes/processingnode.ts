@@ -28,6 +28,7 @@ class ProcessingNode extends GraphNode {
     _framebuffer: WebGLFramebuffer | null;
     _currentTimeLocation: WebGLUniformLocation | null;
     _currentTime: number;
+    _renderedState: unknown[] | null;
 
     /**
      * Initialise an instance of a ProcessingNode.
@@ -145,6 +146,7 @@ class ProcessingNode extends GraphNode {
         }
         this._currentTimeLocation = this._gl!.getUniformLocation(this._program!, "currentTime");
         this._currentTime = 0;
+        this._renderedState = null;
 
         //Other setup
         const positionLocation = gl.getAttribLocation(this._program!, "a_position");
@@ -222,6 +224,48 @@ class ProcessingNode extends GraphNode {
 
     _update(currentTime: number) {
         this._currentTime = currentTime;
+    }
+
+    /**
+     * Flatten everything this node's output depends on, other than its input
+     * textures and graph connections, into a list that can be compared cheaply.
+     * Array values are copied element by element so in-place mutation is detected.
+     */
+    _captureRenderState(): unknown[] {
+        const state: unknown[] = [this._currentTime];
+        for (const propertyName in this._properties) {
+            const propertyValue = this._properties[propertyName].value;
+            if (Array.isArray(propertyValue)) {
+                state.push(propertyValue.length, ...propertyValue);
+            } else if (typeof Image !== "undefined" && propertyValue instanceof Image) {
+                // Redraw once an image property finishes loading or changes source.
+                state.push(propertyValue, propertyValue.src, propertyValue.complete);
+            } else {
+                state.push(propertyValue);
+            }
+        }
+        return state;
+    }
+
+    /**
+     * Whether the node's render state differs from when it was last rendered.
+     */
+    _hasRenderStateChanged() {
+        const previous = this._renderedState;
+        if (previous === null) return true;
+        const current = this._captureRenderState();
+        if (current.length !== previous.length) return true;
+        for (let i = 0; i < current.length; i++) {
+            if (!Object.is(current[i], previous[i])) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Record the current render state as drawn. Called after each render-graph pass.
+     */
+    _commitRenderState() {
+        this._renderedState = this._captureRenderState();
     }
 
     _seek(currentTime: number) {
