@@ -16,6 +16,10 @@ import DEFINITIONS from "./Definitions/definitions.js";
 
 const updateablesManager = new UpdateablesManager();
 
+function isDocumentHidden() {
+    return typeof document !== "undefined" && document.hidden === true;
+}
+
 export interface VideoContextOptions {
     manualUpdate?: boolean;
     endOnLastSourceEnd?: boolean;
@@ -56,6 +60,12 @@ export default class VideoContext {
     private _seekDebounceTimer!: ReturnType<typeof setTimeout> | null;
     private _callbacks!: Map<string, Array<(currentTime: number) => void>>;
     private _timelineCallbacks!: Array<{ time: number; func: () => void; ordering: number }>;
+    // Idle-render tracking (issue #11): what the canvas showed at the last render-graph pass.
+    private _renderPending!: boolean;
+    private _renderedGraphVersion!: number;
+    private _renderedCanvasWidth!: number;
+    private _renderedCanvasHeight!: number;
+    private _wasDocumentHidden!: boolean;
 
     // ---------------------------------------------------------------------------
     // Static member declarations (assigned below class definition)
@@ -153,6 +163,12 @@ export default class VideoContext {
         this._stallTimeout = stallTimeout;
         this._seekDebounce = seekDebounce;
         this._seekDebounceTimer = null;
+
+        this._renderPending = true;
+        this._renderedGraphVersion = -1;
+        this._renderedCanvasWidth = -1;
+        this._renderedCanvasHeight = -1;
+        this._wasDocumentHidden = false;
 
         this._callbacks = new Map();
         Object.keys(VideoContext.EVENTS).forEach((name) =>
@@ -504,6 +520,7 @@ export default class VideoContext {
     pause() {
         console.debug("VideoContext - pausing");
         this._state = VideoContext.STATE.PAUSED;
+        this._renderPending = true;
         return true;
     }
 
@@ -949,16 +966,21 @@ export default class VideoContext {
                 this._sourcesPlaying = sourcesPlaying;
             }
 
-            // When paused, skip the full render-graph pass if nothing has changed.
-            // Safe only when there are no processing nodes (effects, transitions,
-            // compositors) — those may have had uniforms changed externally and we
-            // have no dirty-tracking for that yet. With preserveDrawingBuffer:true
-            // the canvas retains the last composite output.
-            if (this._state === VideoContext.STATE.PAUSED && this._processingNodes.length === 0) {
-                const needsComposite = this._sourceNodes.some(
-                    (n) => n._textureChanged || !n._renderPaused
-                );
-                if (!needsComposite) return;
+            // A source texture upload or clear is only flagged for one tick, so keep
+            // it pending until a render-graph pass actually draws it.
+            if (this._sourceNodes.some((n) => n._textureChanged)) this._renderPending = true;
+
+            // Track visibility for every timer: rAF, the hidden-tab Web Worker, or
+            // manual updates. Returning to view always redraws the paused frame.
+            const documentHidden = isDocumentHidden();
+            if (!documentHidden && this._wasDocumentHidden) this._renderPending = true;
+            this._wasDocumentHidden = documentHidden;
+
+            // When paused, skip the render-graph pass unless the output would change.
+            // The canvas keeps showing the last drawn frame until it is drawn again.
+            if (this._state === VideoContext.STATE.PAUSED) {
+                if (documentHidden) return;
+                if (!this._pausedFrameNeedsRender()) return;
             }
 
             /*
@@ -995,6 +1017,47 @@ export default class VideoContext {
                     node._render();
                 }
             }
+            this._commitRenderState();
+        }
+    }
+
+    private _renderStateNodes() {
+        return [...this._processingNodes, this._destinationNode];
+    }
+
+    /**
+     * Whether anything the paused frame depends on has changed since the last
+     * render-graph pass: source textures, graph connections, canvas size, or
+     * processing-node time and properties (including transitions).
+     */
+    private _pausedFrameNeedsRender() {
+        if (this._renderPending) return true;
+        if (this._renderGraph._version !== this._renderedGraphVersion) return true;
+        if (
+            this._canvas.width !== this._renderedCanvasWidth ||
+            this._canvas.height !== this._renderedCanvasHeight
+        ) {
+            return true;
+        }
+        for (const node of this._renderStateNodes()) {
+            // Transition nodes derive property values from time in _update.
+            node._update(this._currentTime);
+            if (typeof node._hasRenderStateChanged !== "function") return true;
+            if (node._hasRenderStateChanged()) return true;
+        }
+        return false;
+    }
+
+    private _commitRenderState() {
+        this._renderPending = false;
+        this._renderedGraphVersion = this._renderGraph._version;
+        this._renderedCanvasWidth = this._canvas.width;
+        this._renderedCanvasHeight = this._canvas.height;
+        for (const node of this._renderStateNodes()) {
+            // Nodes outside the connected graph were not updated during the pass;
+            // update them so the snapshot matches what _pausedFrameNeedsRender compares.
+            node._update(this._currentTime);
+            if (typeof node._commitRenderState === "function") node._commitRenderState();
         }
     }
 
@@ -1019,6 +1082,7 @@ export default class VideoContext {
         this._playbackRate = 1.0;
         this._sourcesPlaying = undefined;
         this._stallStartTime = null;
+        this._renderPending = true;
         if (this._seekDebounceTimer !== null) {
             clearTimeout(this._seekDebounceTimer);
             this._seekDebounceTimer = null;
