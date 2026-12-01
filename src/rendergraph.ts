@@ -11,11 +11,14 @@ interface Connection {
 
 class RenderGraph {
     connections: Connection[];
+    /** Incremented on every connection change, so renderers can detect topology edits. */
+    _version: number;
     /**
      * Manages the rendering graph.
      */
     constructor() {
         this.connections = [];
+        this._version = 0;
     }
 
     /**
@@ -186,6 +189,7 @@ class RenderGraph {
                 destination: destinationNode
             });
         }
+        this._version += 1;
         return true;
     }
 
@@ -210,6 +214,7 @@ class RenderGraph {
             const index = this.connections.indexOf(removeNode);
             this.connections.splice(index, 1);
         });
+        this._version += 1;
 
         return true;
     }

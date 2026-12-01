@@ -8,6 +8,23 @@ Entries at `0.54.0` and below are from the upstream project.
 
 ---
 
+### Unreleased
+
+#### Bugfix — stop idle rendering while paused (#11)
+
+- A paused composition now draws only when its output would change: a new or
+  cleared source frame, a seek, a processing-node property or transition change
+  (including in-place array edits), a connection change, a canvas resize, or
+  `pause()`/`reset()`. Previously any graph with a processing node (for example a
+  compositor) re-rendered on every tick while paused.
+- Sources outside their timeline window no longer keep a paused graph rendering.
+- A paused composition does not render while the document is hidden, whichever
+  timer drives updates (rAF, the hidden-tab Web Worker, or manual `update()`).
+  The paused frame is redrawn when the document becomes visible.
+- Playback rendering is unchanged.
+
+---
+
 ### 0.55.0 (2026-04)
 
 #### Public release — rename and registry switch
