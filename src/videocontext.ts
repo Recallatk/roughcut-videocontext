@@ -19,6 +19,7 @@ const updateablesManager = new UpdateablesManager();
 export interface VideoContextOptions {
     manualUpdate?: boolean;
     endOnLastSourceEnd?: boolean;
+    preserveLastFrameOnEnd?: boolean;
     useVideoElementCache?: boolean;
     videoElementCacheSize?: number;
     webglContextAttributes?: WebGLContextAttributes;
@@ -36,6 +37,7 @@ export default class VideoContext {
     // ---------------------------------------------------------------------------
     private _canvas: HTMLCanvasElement;
     private _endOnLastSourceEnd: boolean;
+    private _preserveLastFrameOnEnd: boolean;
     private _gl: WebGLRenderingContext | null;
     private _useVideoElementCache!: boolean;
     private _videoElementCache: VideoElementCache | undefined;
@@ -82,6 +84,7 @@ export default class VideoContext {
      * @param {Object} [options] - a number of custom options which can be set on the VideoContext, generally best left as default.
      * @param {boolean} [options.manualUpdate=false] - Make Video Context not use the updatable manager
      * @param {boolean} [options.endOnLastSourceEnd=true] - Trigger an `ended` event when the current time goes above the duration of the composition
+     * @param {boolean} [options.preserveLastFrameOnEnd=false] - When the composition ends, keep the last played frame on the canvas instead of drawing the cleared end-of-timeline frame. Requires `endOnLastSourceEnd`.
      * @param {boolean} [options.useVideoElementCache=true] - Creates a pool of video element that will be all initialised at the same time. Important for mobile support
      * @param {number} [options.videoElementCacheSize=6] - Number of video element in the pool
      * @param {object} [options.webglContextAttributes] - A set of attributes used when getting the GL context. Alpha will always be `true`.
@@ -102,6 +105,7 @@ export default class VideoContext {
         {
             manualUpdate = false,
             endOnLastSourceEnd = true,
+            preserveLastFrameOnEnd = false,
             useVideoElementCache = true,
             videoElementCacheSize = 6,
             webglContextAttributes = {} as WebGLContextAttributes,
@@ -111,6 +115,7 @@ export default class VideoContext {
     ) {
         this._canvas = canvas;
         this._endOnLastSourceEnd = endOnLastSourceEnd;
+        this._preserveLastFrameOnEnd = preserveLastFrameOnEnd;
 
         this._gl = canvas.getContext(
             "experimental-webgl",
@@ -899,17 +904,30 @@ export default class VideoContext {
                     }
                 }
 
+                const previousTime = this._currentTime;
                 this._currentTime += dt * this._playbackRate;
-                if (this._currentTime > this.duration && this._endOnLastSourceEnd) {
+                // With preserveLastFrameOnEnd, landing exactly on the duration also ends:
+                // the source loop below would otherwise clear textures at their stop time.
+                const reachedEnd =
+                    this._currentTime > this.duration ||
+                    (this._preserveLastFrameOnEnd && this._currentTime === this.duration);
+                if (reachedEnd && this._endOnLastSourceEnd) {
                     // Clamp to exact duration so the final source node update and any
                     // ENDED callbacks see a deterministic end time, not a random overshoot.
                     this._currentTime = this.duration;
+                    // Updating sources at the end time clears their textures. To keep the
+                    // last frame, update them at the last played time instead.
+                    const sourceTime = this._preserveLastFrameOnEnd
+                        ? previousTime
+                        : this._currentTime;
                     for (let i = 0; i < this._sourceNodes.length; i++) {
                         this._sourceNodes[i]._pause();
-                        this._sourceNodes[i]._update(this._currentTime);
+                        this._sourceNodes[i]._update(sourceTime);
                     }
                     this._state = VideoContext.STATE.ENDED;
                     this._callCallbacks(VideoContext.EVENTS.ENDED);
+                    // Skip the render pass so the canvas keeps the last drawn frame.
+                    if (this._preserveLastFrameOnEnd) return;
                 }
             }
 

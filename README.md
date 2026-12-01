@@ -51,6 +51,7 @@ Pass an options object as the second argument to the constructor:
 const ctx = new VideoContext(canvas, {
     manualUpdate: false, // drive updates yourself via ctx.update()
     endOnLastSourceEnd: true, // auto-pause when the last source ends
+    preserveLastFrameOnEnd: false, // keep the final frame on screen when playback ends
     useVideoElementCache: true, // reuse <video> elements
     videoElementCacheSize: 6, // how many to keep pooled
     stallTimeout: 3000, // ms before a stalled source is skipped
