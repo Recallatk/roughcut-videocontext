@@ -232,7 +232,9 @@ class ProcessingNode extends GraphNode {
      * Array values are copied element by element so in-place mutation is detected.
      */
     _captureRenderState(): unknown[] {
-        const state: unknown[] = [this._currentTime];
+        // getUniformLocation returns null when the shader does not use currentTime,
+        // so time alone does not redraw a node whose output cannot depend on it.
+        const state: unknown[] = [this._currentTimeLocation === null ? null : this._currentTime];
         for (const propertyName in this._properties) {
             const propertyValue = this._properties[propertyName].value;
             if (Array.isArray(propertyValue)) {

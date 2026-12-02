@@ -44,6 +44,9 @@ class CompositingNode extends ProcessingNode {
 
         this.inputs.forEach((node: any) => {
             if (node === undefined) return;
+            // A cleared source texture is one transparent pixel: blending it leaves the
+            // output unchanged, so skip the full-canvas draw (clips outside their window).
+            if (node._texture?._isTextureCleared === true) return;
             super._render();
 
             //map the input textures input the node
