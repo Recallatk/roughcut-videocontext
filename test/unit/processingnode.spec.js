@@ -162,4 +162,19 @@ describe("ProcessingNode", () => {
             expect(node.maximumConnections).toBe(Infinity);
         });
     });
+
+    describe("render state (issue #12)", () => {
+        test("time changes render state only when the shader reads currentTime", () => {
+            const def = makeDefinition();
+            const node = new ProcessingNode(gl, renderGraph, def, def.inputs, true);
+
+            node._currentTimeLocation = null;
+            node._commitRenderState();
+            node._update(1.5);
+            expect(node._hasRenderStateChanged()).toBe(false);
+
+            node._currentTimeLocation = {};
+            expect(node._hasRenderStateChanged()).toBe(true);
+        });
+    });
 });

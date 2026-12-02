@@ -73,6 +73,7 @@ class SourceNode extends GraphNode {
             gl!.UNSIGNED_BYTE,
             new Uint8Array([0, 0, 0, 0])
         );
+        if (this._texture) (this._texture as any)._isTextureCleared = true;
         this._callbacks = [];
         this._renderPaused = false;
         this._usesVideoFrameCallback = false;

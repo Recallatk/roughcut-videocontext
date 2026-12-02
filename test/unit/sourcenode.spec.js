@@ -78,3 +78,10 @@ describe("_update", () => {
         expect(updateTextureSpy).toHaveBeenCalledTimes(2);
     });
 });
+
+describe("texture (issue #12)", () => {
+    test("a new node's texture is marked cleared until a frame is uploaded", () => {
+        const node = new SourceNode(ELEMENT, mockGLContext, mockRenderGraph, 0);
+        expect(node._texture._isTextureCleared).toBe(true);
+    });
+});

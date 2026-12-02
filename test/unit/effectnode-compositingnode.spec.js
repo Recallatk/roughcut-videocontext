@@ -142,3 +142,46 @@ describe("CompositingNode", () => {
         expect(node.inputs).toHaveLength(0);
     });
 });
+
+describe("CompositingNode input skipping (issue #12)", () => {
+    function fakeSource(cleared) {
+        const texture = gl.createTexture() ?? {};
+        texture._isTextureCleared = cleared;
+        return { _texture: texture };
+    }
+
+    test("draws only inputs whose source texture is not cleared", () => {
+        const node = new CompositingNode(gl, renderGraph, makeDefinition());
+        const visible = fakeSource(false);
+        const sources = [fakeSource(true), visible, fakeSource(true), fakeSource(true)];
+        for (const source of sources) renderGraph.registerConnection(source, node);
+
+        let draws = 0;
+        const drawArrays = gl.drawArrays;
+        gl.drawArrays = (...args) => {
+            draws++;
+            return drawArrays?.apply(gl, args);
+        };
+        node._render();
+        gl.drawArrays = drawArrays;
+
+        expect(draws).toBe(1);
+    });
+
+    test("draws processing-node inputs, whose textures carry no cleared flag", () => {
+        const node = new CompositingNode(gl, renderGraph, makeDefinition());
+        const upstream = new EffectNode(gl, renderGraph, makeDefinition());
+        renderGraph.registerConnection(upstream, node);
+
+        let draws = 0;
+        const drawArrays = gl.drawArrays;
+        gl.drawArrays = (...args) => {
+            draws++;
+            return drawArrays?.apply(gl, args);
+        };
+        node._render();
+        gl.drawArrays = drawArrays;
+
+        expect(draws).toBe(1);
+    });
+});

@@ -945,6 +945,9 @@ export default class VideoContext {
                     this._callCallbacks(VideoContext.EVENTS.ENDED);
                     // Skip the render pass so the canvas keeps the last drawn frame.
                     if (this._preserveLastFrameOnEnd) return;
+                    // Otherwise draw the cleared end frame. The source loop below updates
+                    // sources again, which resets the texture-changed flag set above.
+                    this._renderPending = true;
                 }
             }
 
@@ -994,12 +997,12 @@ export default class VideoContext {
             if (!documentHidden && this._wasDocumentHidden) this._renderPending = true;
             this._wasDocumentHidden = documentHidden;
 
-            // When paused, skip the render-graph pass unless the output would change.
+            // Skip the render-graph pass unless the output would change. While playing,
+            // that is when a source uploads a new frame (with rVFC, at the video's frame
+            // rate rather than the display's refresh rate) or a time-driven node moves.
             // The canvas keeps showing the last drawn frame until it is drawn again.
-            if (this._state === VideoContext.STATE.PAUSED) {
-                if (documentHidden) return;
-                if (!this._pausedFrameNeedsRender()) return;
-            }
+            if (this._state === VideoContext.STATE.PAUSED && documentHidden) return;
+            if (!this._frameNeedsRender()) return;
 
             /*
              * Itterate the directed acyclic graph using Khan's algorithm (KHAAAAAN!).
@@ -1044,11 +1047,11 @@ export default class VideoContext {
     }
 
     /**
-     * Whether anything the paused frame depends on has changed since the last
+     * Whether anything the drawn frame depends on has changed since the last
      * render-graph pass: source textures, graph connections, canvas size, or
      * processing-node time and properties (including transitions).
      */
-    private _pausedFrameNeedsRender() {
+    private _frameNeedsRender() {
         if (this._renderPending) return true;
         if (this._renderGraph._version !== this._renderedGraphVersion) return true;
         if (
@@ -1073,7 +1076,7 @@ export default class VideoContext {
         this._renderedCanvasHeight = this._canvas.height;
         for (const node of this._renderStateNodes()) {
             // Nodes outside the connected graph were not updated during the pass;
-            // update them so the snapshot matches what _pausedFrameNeedsRender compares.
+            // update them so the snapshot matches what _frameNeedsRender compares.
             node._update(this._currentTime);
             if (typeof node._commitRenderState === "function") node._commitRenderState();
         }

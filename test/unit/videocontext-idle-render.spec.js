@@ -205,10 +205,53 @@ describe("Idle rendering while paused (issue #11)", () => {
         expect(renderSpy).toHaveBeenCalledTimes(1);
     });
 
-    test("playing renders every update", () => {
-        ctx.play();
-        tick(30);
-        expect(renderSpy).toHaveBeenCalledTimes(30);
+    describe("while playing (issue #12)", () => {
+        // In a browser, getUniformLocation returns null when a shader does not read
+        // currentTime, as with COMBINE and the destination. webgl-mock never returns null.
+        function shadersIgnoreTime(...nodes) {
+            for (const node of [compositor, ctx.destination, ...nodes]) {
+                node._currentTimeLocation = null;
+            }
+        }
+
+        test("redraws only when a source delivers a new frame", () => {
+            shadersIgnoreTime();
+            ctx.play();
+            tick(5);
+            renderSpy.mockClear();
+
+            tick(30);
+            expect(renderSpy).not.toHaveBeenCalled();
+
+            // e.g. 25 fps video on a 60 Hz display: a new frame every 2-3 ticks.
+            for (let i = 0; i < 10; i++) {
+                source.queueTextureChange();
+                tick(3);
+            }
+            expect(renderSpy).toHaveBeenCalledTimes(10);
+        });
+
+        test("redraws every update while a shader reads currentTime", () => {
+            ctx.play();
+            tick(30);
+            expect(renderSpy).toHaveBeenCalledTimes(30);
+        });
+
+        test("redraws every update during a transition, and stops after it", () => {
+            const transition = ctx.transition(VideoContext.DEFINITIONS.CROSSFADE);
+            compositor.disconnect(ctx.destination);
+            compositor.connect(transition);
+            transition.connect(ctx.destination);
+            shadersIgnoreTime(transition);
+            transition.transitionAt(0, 0.25, 0.0, 1.0, "mix");
+            ctx.play();
+            tick(30); // 0.5 s: the 0.25 s transition is over
+            expect(renderSpy.mock.calls.length).toBeGreaterThanOrEqual(15);
+            renderSpy.mockClear();
+
+            tick(30);
+            expect(renderSpy).not.toHaveBeenCalled();
+        });
     });
 
     describe("hidden document", () => {
