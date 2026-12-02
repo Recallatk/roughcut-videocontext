@@ -8,7 +8,7 @@ Entries at `0.54.0` and below are from the upstream project.
 
 ---
 
-### Unreleased
+### 0.57.0 (2026-12)
 
 #### Feature — `preserveLastFrameOnEnd` option
 
@@ -17,6 +17,7 @@ Entries at `0.54.0` and below are from the upstream project.
   Requires `endOnLastSourceEnd` (the default).
 - Replaces the RoughCut app's pnpm patch of 0.56.0 `dist/` files, which can be
   removed when the app upgrades.
+
 #### Bugfix — stop idle rendering while paused (#11)
 
 - A paused composition now draws only when its output would change: a new or
