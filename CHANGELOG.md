@@ -8,6 +8,25 @@ Entries at `0.54.0` and below are from the upstream project.
 
 ---
 
+### 0.58.0 (2026-12)
+
+#### Performance — render only when output changes while playing (#12)
+
+- The change detection used while paused (#11) now also applies while playing.
+  A render-graph pass runs only when a source uploads a new frame, the graph or
+  canvas changes, or a processing node's output would change. With
+  `requestVideoFrameCallback` (Chrome, Edge, Safari), passes follow the video's
+  frame rate instead of the display's refresh rate. Without it, every update still
+  renders.
+- Time counts as a change only for shaders that read the `currentTime` uniform.
+  Time-driven effects, and transitions inside their window, still redraw every update.
+- Compositors skip inputs whose source texture is cleared, so clips outside their
+  timeline window and audio nodes no longer cost a full-canvas draw per pass.
+- Behaviour change: while playing, the canvas is no longer redrawn on every
+  update. Code that wraps `destination._render` sees fewer calls.
+
+---
+
 ### 0.57.0 (2026-12)
 
 #### Feature — `preserveLastFrameOnEnd` option
