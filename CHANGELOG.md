@@ -25,6 +25,15 @@ Entries at `0.54.0` and below are from the upstream project.
 - Behaviour change: while playing, the canvas is no longer redrawn on every
   update. Code that wraps `destination._render` sees fewer calls.
 
+#### Types — no more `any` in the public API
+
+- Every `any` in the source is replaced with a real type or `unknown`. Public
+  methods are now typed: `effect()`, `compositor()` and `transition()` take a
+  `ProcessingNodeDefinition`, `canvas()` takes an `HTMLCanvasElement`, and
+  `video()`, `audio()` and `image()` take a URL, `MediaStream` or element.
+- TypeScript consumers that passed loosely typed values may see new compile
+  errors. Runtime behaviour is unchanged.
+
 ---
 
 ### 0.57.0 (2026-12)
