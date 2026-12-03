@@ -2,7 +2,7 @@
 import { updateTexture, clearTexture, createElementTexture } from "../utils.js";
 import GraphNode from "../graphnode";
 import type RenderGraph from "../rendergraph";
-import type { SourceElement, SourceNodeSource } from "../types";
+import type { FlaggedTexture, SourceElement, SourceNodeSource } from "../types";
 
 const STATE = {
     waiting: 0,
@@ -83,7 +83,7 @@ class SourceNode extends GraphNode {
             gl!.UNSIGNED_BYTE,
             new Uint8Array([0, 0, 0, 0])
         );
-        if (this._texture) (this._texture as any)._isTextureCleared = true;
+        if (this._texture) (this._texture as FlaggedTexture)._isTextureCleared = true;
         this._callbacks = [];
         this._renderPaused = false;
         this._usesVideoFrameCallback = false;

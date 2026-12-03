@@ -12,13 +12,10 @@ import type MediaNode from "./SourceNodes/medianode";
 import type ProcessingNode from "./ProcessingNodes/processingnode";
 import type TransitionNode from "./ProcessingNodes/transitionnode";
 import type VideoContext from "./videocontext";
-import type { ProcessingNodeDefinition, ShaderPropertyValue } from "./types";
+import type { FlaggedTexture, ProcessingNodeDefinition, ShaderPropertyValue } from "./types";
 
 // The debug helpers below read VideoContext's private state. TypeScript allows
 // that through bracket access (vc["_sourceNodes"]), which keeps the fields typed.
-
-/** A WebGL texture tagged with whether it currently holds the cleared 1x1 pixel. */
-type FlaggedTexture = WebGLTexture & { _isTextureCleared?: boolean };
 
 /*
  * Utility function to compile a WebGL Vertex or Fragment shader.

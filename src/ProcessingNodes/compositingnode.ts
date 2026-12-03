@@ -2,7 +2,7 @@
 import ProcessingNode from "./processingnode";
 import { createElementTexture } from "../utils.js";
 import type RenderGraph from "../rendergraph";
-import type { ProcessingNodeDefinition, RenderableNode } from "../types";
+import type { FlaggedTexture, ProcessingNodeDefinition, RenderableNode } from "../types";
 
 const TYPE = "CompositingNode";
 
@@ -52,12 +52,11 @@ class CompositingNode extends ProcessingNode {
             if (node === undefined) return;
             // A cleared source texture is one transparent pixel: blending it leaves the
             // output unchanged, so skip the full-canvas draw (clips outside their window).
-            if (node._texture?._isTextureCleared === true) return;
+            const texture = (node as RenderableNode)._texture as FlaggedTexture | null;
+            if (texture?._isTextureCleared === true) return;
             super._render();
 
             //map the input textures input the node
-            const texture = (node as RenderableNode)._texture;
-
             for (const mapping of this._shaderInputsTextureUnitMapping) {
                 gl.activeTexture(mapping.textureUnit);
                 gl.uniform1i(mapping.location, mapping.textureUnitIndex);

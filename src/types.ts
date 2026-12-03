@@ -36,3 +36,6 @@ export type SourceElement = TexImageSource | HTMLMediaElement;
 
 /** What a SourceNode can be created from: a URL, a MediaStream, or an existing element. */
 export type SourceNodeSource = string | MediaStream | SourceElement;
+
+/** A WebGL texture tagged with whether it currently holds the cleared 1x1 pixel. */
+export type FlaggedTexture = WebGLTexture & { _isTextureCleared?: boolean };
