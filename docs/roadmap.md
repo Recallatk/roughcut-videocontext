@@ -117,7 +117,7 @@ The implementation work is functionally complete:
 
 - Additional integration coverage for cache lifecycle under rapid seek/reset
 - Decouple app integration through an adapter boundary
-- Continue reducing `@typescript-eslint/no-explicit-any` warnings (149 remaining)
+- Done: removed every `any` from `src/`. `@typescript-eslint/no-explicit-any` is now an error.
 - Add dirty tracking for processing-node uniform/property changes
 
 ### Phase 10: App adapter layer

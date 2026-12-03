@@ -1,5 +1,8 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
-import MediaNode from "./medianode";
+import MediaNode, { type MediaElementAttributes } from "./medianode";
+import type RenderGraph from "../rendergraph";
+import type VideoElementCache from "../videoelementcache";
+import type { SourceNodeSource } from "../types";
 
 const TYPE = "AudioNode";
 class AudioNode extends MediaNode {
@@ -8,15 +11,15 @@ class AudioNode extends MediaNode {
      * This should not be called directly, but created through a call to videoContext.audio();
      */
     constructor(
-        src: any,
+        src: SourceNodeSource,
         gl: WebGLRenderingContext | null,
-        renderGraph: any,
+        renderGraph: RenderGraph,
         currentTime: number,
         globalPlaybackRate?: number,
         sourceOffset?: number,
         preloadTime?: number,
-        mediaElementCache?: any,
-        attributes?: Record<string, any>
+        mediaElementCache?: VideoElementCache,
+        attributes?: MediaElementAttributes
     ) {
         super(
             src,

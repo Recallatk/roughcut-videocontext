@@ -7,6 +7,18 @@ import { IMAGETYPE } from "./SourceNodes/imagenode.js";
 import { DESTINATIONTYPE } from "./DestinationNode/destinationnode.js";
 import { TRANSITIONTYPE } from "./ProcessingNodes/transitionnode.js";
 import { COMPOSITINGTYPE } from "./ProcessingNodes/compositingnode.js";
+import type GraphNode from "./graphnode";
+import type MediaNode from "./SourceNodes/medianode";
+import type ProcessingNode from "./ProcessingNodes/processingnode";
+import type TransitionNode from "./ProcessingNodes/transitionnode";
+import type VideoContext from "./videocontext";
+import type { ProcessingNodeDefinition, ShaderPropertyValue } from "./types";
+
+// The debug helpers below read VideoContext's private state. TypeScript allows
+// that through bracket access (vc["_sourceNodes"]), which keeps the fields typed.
+
+/** A WebGL texture tagged with whether it currently holds the cleared 1x1 pixel. */
+type FlaggedTexture = WebGLTexture & { _isTextureCleared?: boolean };
 
 /*
  * Utility function to compile a WebGL Vertex or Fragment shader.
@@ -93,18 +105,22 @@ export function createElementTexture(gl: WebGLRenderingContext) {
     return texture;
 }
 
-export function updateTexture(gl: WebGLRenderingContext | null, texture: any, element: any) {
+export function updateTexture(
+    gl: WebGLRenderingContext | null,
+    texture: WebGLTexture | null,
+    element: TexImageSource
+) {
     if (!gl) return;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, element);
 
-    texture._isTextureCleared = false;
+    (texture as FlaggedTexture)._isTextureCleared = false;
 }
 
-export function clearTexture(gl: WebGLRenderingContext | null, texture: any) {
+export function clearTexture(gl: WebGLRenderingContext | null, texture: WebGLTexture | null) {
     if (!gl) return;
-    if (!texture._isTextureCleared) {
+    if (!(texture as FlaggedTexture)._isTextureCleared) {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(
@@ -119,7 +135,7 @@ export function clearTexture(gl: WebGLRenderingContext | null, texture: any) {
             new Uint8Array([0, 0, 0, 0])
         );
 
-        texture._isTextureCleared = true;
+        (texture as FlaggedTexture)._isTextureCleared = true;
     }
 }
 
@@ -240,7 +256,7 @@ export function generateRandomId() {
         "sea anemone"
     ];
 
-    function randomChoice(array: any[]) {
+    function randomChoice(array: string[]) {
         return array[Math.floor(Math.random() * array.length)];
     }
 
@@ -260,21 +276,21 @@ export function generateRandomId() {
     return name;
 }
 
-export function exportToJSON(vc: any) {
+export function exportToJSON(vc: VideoContext) {
     console.warn(
         "VideoContext.exportToJSON has been deprecated. Please use VideoContext.snapshot instead."
     );
     return JSON.stringify(snapshotNodes(vc));
 }
 
-export function snapshot(vc: any) {
+export function snapshot(vc: VideoContext) {
     return {
         nodes: snapshotNodes(vc),
         videoContext: snapshotVideoContext(vc)
     };
 }
 
-function snapshotVideoContext(vc: any) {
+function snapshotVideoContext(vc: VideoContext) {
     return {
         currentTime: vc.currentTime,
         duration: vc.duration,
@@ -283,25 +299,51 @@ function snapshotVideoContext(vc: any) {
     };
 }
 
+export interface SnapshotSourceNode {
+    type: string;
+    url: string;
+    start: number;
+    stop: number;
+    state: string;
+    currentTime?: number | null;
+    sourceOffset?: number;
+}
+
+export interface SnapshotProcessingNode {
+    type: string;
+    definition: ProcessingNodeDefinition;
+    inputs: Array<{ id: string | undefined; index: number }>;
+    properties: Record<string, ShaderPropertyValue>;
+    transitions?: TransitionNode["_transitions"];
+}
+
+export interface SnapshotDestinationNode {
+    type: "Destination";
+    inputs: Array<{ id: string | undefined; index: number }>;
+}
+
 let warningExportSourceLogged = false;
-function snapshotNodes(vc: any) {
-    function qualifyURL(url: any) {
+function snapshotNodes(vc: VideoContext) {
+    const sourceNodes: readonly GraphNode[] = vc["_sourceNodes"];
+    const processingNodes: readonly GraphNode[] = vc["_processingNodes"];
+
+    function qualifyURL(url: string | MediaStream | undefined) {
         const a = document.createElement("a");
-        a.href = url;
+        a.href = String(url);
         return a.href;
     }
 
-    function getInputIDs(node: any, vc: any) {
+    function getInputIDs(node: GraphNode) {
         const inputs = [];
         for (const input of node.inputs) {
             if (input === undefined) continue;
             let inputID;
             const inputIndex = node.inputs.indexOf(input);
-            const index = vc._processingNodes.indexOf(input);
+            const index = processingNodes.indexOf(input);
             if (index > -1) {
                 inputID = "processor" + index;
             } else {
-                const index = vc._sourceNodes.indexOf(input);
+                const index = sourceNodes.indexOf(input);
                 if (index > -1) {
                     inputID = "source" + index;
                 } else {
@@ -313,15 +355,18 @@ function snapshotNodes(vc: any) {
         return inputs;
     }
 
-    const result: Record<string, any> = {};
+    const result: Record<
+        string,
+        SnapshotSourceNode | SnapshotProcessingNode | SnapshotDestinationNode
+    > = {};
 
-    const sourceNodeStateMapping = [];
-    for (const state in SOURCENODESTATE) {
-        sourceNodeStateMapping[(SOURCENODESTATE as any)[state]] = state;
+    const sourceNodeStateMapping: string[] = [];
+    for (const [state, value] of Object.entries(SOURCENODESTATE)) {
+        sourceNodeStateMapping[value] = state;
     }
 
-    for (const index in vc._sourceNodes) {
-        const source = vc._sourceNodes[index];
+    for (const index in vc["_sourceNodes"]) {
+        const source = vc["_sourceNodes"][index];
         const id = "source" + index;
         let node_url;
 
@@ -333,12 +378,12 @@ function snapshotNodes(vc: any) {
                 );
                 warningExportSourceLogged = true;
             }
-            node_url = source.element.src;
+            node_url = (source.element as { src: string }).src;
         } else {
             node_url = qualifyURL(source._elementURL);
         }
 
-        const node = {
+        const node: SnapshotSourceNode = {
             type: source.displayName,
             url: node_url,
             start: source.startTime,
@@ -346,34 +391,37 @@ function snapshotNodes(vc: any) {
             state: sourceNodeStateMapping[source.state]
         };
         if (node.type === VIDEOTYPE) {
-            (node as any).currentTime = null;
-            if (source.element && source.element.currentTime) {
-                (node as any).currentTime = source.element.currentTime;
+            node.currentTime = null;
+            const element = source.element as HTMLMediaElement | undefined;
+            if (element && element.currentTime) {
+                node.currentTime = element.currentTime;
             }
         }
 
-        if (source._sourceOffset) {
-            (node as any).sourceOffset = source._sourceOffset;
+        // Only media nodes have a source offset.
+        const sourceOffset = (source as Partial<MediaNode>)._sourceOffset;
+        if (sourceOffset) {
+            node.sourceOffset = sourceOffset;
         }
         result[id] = node;
     }
 
-    for (const index in vc._processingNodes) {
-        const processor = vc._processingNodes[index];
+    for (const index in vc["_processingNodes"]) {
+        const processor = vc["_processingNodes"][index];
         const id = "processor" + index;
-        const node = {
+        const node: SnapshotProcessingNode = {
             type: processor.displayName,
             definition: processor._definition,
-            inputs: getInputIDs(processor, vc),
-            properties: {} as Record<string, any>
+            inputs: getInputIDs(processor),
+            properties: {}
         };
 
         for (const property in node.definition.properties) {
-            node.properties[property] = processor[property];
+            node.properties[property] = processor.getProperty(property);
         }
 
         if (node.type === TRANSITIONTYPE) {
-            (node as any).transitions = processor._transitions;
+            node.transitions = (processor as TransitionNode)._transitions;
         }
 
         result[id] = node;
@@ -381,13 +429,13 @@ function snapshotNodes(vc: any) {
 
     result["destination"] = {
         type: "Destination",
-        inputs: getInputIDs(vc.destination, vc)
+        inputs: getInputIDs(vc.destination)
     };
 
     return result;
 }
 
-export function createControlFormForNode(node: any, nodeName: any) {
+export function createControlFormForNode(node: ProcessingNode, nodeName?: string) {
     const rootDiv = document.createElement("div");
 
     if (nodeName !== undefined) {
@@ -427,21 +475,22 @@ export function createControlFormForNode(node: any, nodeName: any) {
             };
             range.onmousemove = function () {
                 if (mouseDown) {
-                    node[propertyName] = parseFloat(range.value);
+                    node.setProperty(propertyName, parseFloat(range.value));
                     number.value = range.value;
                 }
             };
             range.onchange = function () {
-                node[propertyName] = parseFloat(range.value);
+                node.setProperty(propertyName, parseFloat(range.value));
                 number.value = range.value;
             };
             number.onchange = function () {
-                node[propertyName] = parseFloat(number.value);
+                node.setProperty(propertyName, parseFloat(number.value));
                 range.value = number.value;
             };
             propertyParagraph.appendChild(range);
             propertyParagraph.appendChild(number);
-        } else if (Object.prototype.toString.call(propertyValue) === "[object Array]") {
+        } else if (Array.isArray(propertyValue)) {
+            const vectorValue = () => node.getProperty(propertyName) as number[];
             for (let i = 0; i < propertyValue.length; i++) {
                 const range = document.createElement("input");
                 range.setAttribute("type", "range");
@@ -467,17 +516,17 @@ export function createControlFormForNode(node: any, nodeName: any) {
                 };
                 range.onmousemove = function () {
                     if (mouseDown) {
-                        node[propertyName][index] = parseFloat(range.value);
+                        vectorValue()[index] = parseFloat(range.value);
                         number.value = range.value;
                     }
                 };
                 range.onchange = function () {
-                    node[propertyName][index] = parseFloat(range.value);
+                    vectorValue()[index] = parseFloat(range.value);
                     number.value = range.value;
                 };
 
                 number.onchange = function () {
-                    node[propertyName][index] = parseFloat(number.value);
+                    vectorValue()[index] = parseFloat(number.value);
                     range.value = number.value;
                 };
                 propertyParagraph.appendChild(range);
@@ -490,16 +539,16 @@ export function createControlFormForNode(node: any, nodeName: any) {
     return rootDiv;
 }
 
-function calculateNodeDepthFromDestination(videoContext: any) {
+function calculateNodeDepthFromDestination(videoContext: VideoContext) {
     const destination = videoContext.destination;
-    const depthMap = new Map();
+    const depthMap = new Map<GraphNode, number>();
     depthMap.set(destination, 0);
 
-    function itterateBackwards(node: any, depth = 0) {
+    function itterateBackwards(node: GraphNode, depth = 0) {
         for (const n of node.inputs) {
             const d = depth + 1;
             if (depthMap.has(n)) {
-                if (d > depthMap.get(n)) {
+                if (d > depthMap.get(n)!) {
                     depthMap.set(n, d);
                 }
             } else {
@@ -513,24 +562,29 @@ function calculateNodeDepthFromDestination(videoContext: any) {
     return depthMap;
 }
 
-export function visualiseVideoContextGraph(videoContext: any, canvas: any) {
-    const ctx = canvas.getContext("2d");
+export function visualiseVideoContextGraph(videoContext: VideoContext, canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext("2d")!;
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
     const nodeDepths = calculateNodeDepthFromDestination(videoContext);
-    const depths: any[] = Array.from(nodeDepths.values()).sort(function (a: number, b: number) {
+    const depths = Array.from(nodeDepths.values()).sort(function (a: number, b: number) {
         return b - a;
     });
     const maxDepth = depths[0];
 
     const xStep = w / (maxDepth + 1);
 
-    const nodeHeight = h / videoContext._sourceNodes.length / 3;
+    const nodeHeight = h / videoContext["_sourceNodes"].length / 3;
     const nodeWidth = nodeHeight * 1.618;
 
-    function calculateNodePos(node: any, nodeDepths: any, xStep: number, nodeHeight: number) {
+    function calculateNodePos(
+        node: GraphNode,
+        nodeDepths: Map<GraphNode, number>,
+        xStep: number,
+        nodeHeight: number
+    ) {
         const depth = nodeDepths.get(node);
         nodeDepths.values();
 
@@ -549,8 +603,8 @@ export function visualiseVideoContextGraph(videoContext: any, canvas: any) {
     // "image":["#7D9F35", "#577714"],
     // "canvas":["#AA9639", "#806D15"]
 
-    for (let i = 0; i < videoContext._renderGraph.connections.length; i++) {
-        const conn = videoContext._renderGraph.connections[i];
+    for (let i = 0; i < videoContext["_renderGraph"].connections.length; i++) {
+        const conn = videoContext["_renderGraph"].connections[i];
         const source = calculateNodePos(conn.source, nodeDepths, xStep, nodeHeight);
         const destination = calculateNodePos(conn.destination, nodeDepths, xStep, nodeHeight);
         if (source !== undefined && destination !== undefined) {
@@ -621,18 +675,36 @@ export function visualiseVideoContextGraph(videoContext: any, canvas: any) {
     return;
 }
 
-export function createSigmaGraphDataFromRenderGraph(videoContext: any) {
-    function idForNode(node: any) {
-        if (videoContext._sourceNodes.indexOf(node) !== -1) {
-            const id = "source " + node.displayName + " " + videoContext._sourceNodes.indexOf(node);
+interface SigmaGraphNode {
+    id: string;
+    label?: string;
+    x: number;
+    y: number;
+    size: number;
+    color?: string;
+    node: GraphNode;
+}
+
+interface SigmaGraphEdge {
+    id: string;
+    source: string;
+    target: string;
+}
+
+export function createSigmaGraphDataFromRenderGraph(videoContext: VideoContext) {
+    const sourceNodes: readonly GraphNode[] = videoContext["_sourceNodes"];
+    const processingNodes: readonly GraphNode[] = videoContext["_processingNodes"];
+
+    function idForNode(node: GraphNode) {
+        if (sourceNodes.indexOf(node) !== -1) {
+            const id = "source " + node.displayName + " " + sourceNodes.indexOf(node);
             return id;
         }
-        const id =
-            "processor " + node.displayName + " " + videoContext._processingNodes.indexOf(node);
+        const id = "processor " + node.displayName + " " + processingNodes.indexOf(node);
         return id;
     }
 
-    const graph = {
+    const graph: { nodes: SigmaGraphNode[]; edges: SigmaGraphEdge[] } = {
         nodes: [
             {
                 id: idForNode(videoContext.destination),
@@ -642,13 +714,13 @@ export function createSigmaGraphDataFromRenderGraph(videoContext: any) {
                 size: 2,
                 node: videoContext.destination
             }
-        ] as any[],
-        edges: [] as any[]
+        ],
+        edges: []
     };
 
-    for (let i = 0; i < videoContext._sourceNodes.length; i++) {
-        const sourceNode = videoContext._sourceNodes[i];
-        const y = i * (1.0 / videoContext._sourceNodes.length);
+    for (let i = 0; i < sourceNodes.length; i++) {
+        const sourceNode = sourceNodes[i];
+        const y = i * (1.0 / sourceNodes.length);
         graph.nodes.push({
             id: idForNode(sourceNode),
             label: "Source " + i.toString(),
@@ -659,8 +731,8 @@ export function createSigmaGraphDataFromRenderGraph(videoContext: any) {
             node: sourceNode
         });
     }
-    for (let i = 0; i < videoContext._processingNodes.length; i++) {
-        const processingNode = videoContext._processingNodes[i];
+    for (let i = 0; i < processingNodes.length; i++) {
+        const processingNode = processingNodes[i];
         graph.nodes.push({
             id: idForNode(processingNode),
             x: Math.random() * 2.5,
@@ -670,8 +742,8 @@ export function createSigmaGraphDataFromRenderGraph(videoContext: any) {
         });
     }
 
-    for (let i = 0; i < videoContext._renderGraph.connections.length; i++) {
-        const conn = videoContext._renderGraph.connections[i];
+    for (let i = 0; i < videoContext["_renderGraph"].connections.length; i++) {
+        const conn = videoContext["_renderGraph"].connections[i];
         graph.edges.push({
             id: "e" + i.toString(),
             source: idForNode(conn.source),
@@ -682,7 +754,16 @@ export function createSigmaGraphDataFromRenderGraph(videoContext: any) {
     return graph;
 }
 
-export function importSimpleEDL(ctx: any, playlist: any) {
+/** A clip in a simple EDL playlist. */
+export interface SimpleEDLClip {
+    type: string;
+    src: string;
+    start: number;
+    duration: number;
+    sourceStart?: number;
+}
+
+export function importSimpleEDL(ctx: VideoContext, playlist: SimpleEDLClip[]) {
     // Create a "track" node to connect all the clips to.
     const trackNode = ctx.compositor(DEFINITIONS.COMBINE);
 
@@ -704,20 +785,26 @@ export function importSimpleEDL(ctx: any, playlist: any) {
     return trackNode;
 }
 
-export function visualiseVideoContextTimeline(videoContext: any, canvas: any, currentTime: number) {
-    const ctx = canvas.getContext("2d");
+export function visualiseVideoContextTimeline(
+    videoContext: VideoContext,
+    canvas: HTMLCanvasElement,
+    currentTime: number
+) {
+    const ctx = canvas.getContext("2d")!;
     const w = canvas.width;
     const h = canvas.height;
-    const trackHeight = h / videoContext._sourceNodes.length;
+    const sourceNodes = videoContext["_sourceNodes"];
+    const trackHeight = h / sourceNodes.length;
     let playlistDuration = videoContext.duration;
 
-    if (currentTime > playlistDuration && !videoContext.endOnLastSourceEnd)
-        playlistDuration = currentTime;
+    // VideoContext has no public endOnLastSourceEnd, so this has always extended
+    // the timeline to currentTime. Kept as is; the private flag is _endOnLastSourceEnd.
+    if (currentTime > playlistDuration) playlistDuration = currentTime;
 
     if (videoContext.duration === Infinity) {
         let total = 0;
-        for (let i = 0; i < videoContext._sourceNodes.length; i++) {
-            const sourceNode = videoContext._sourceNodes[i];
+        for (let i = 0; i < sourceNodes.length; i++) {
+            const sourceNode = sourceNodes[i];
             if (sourceNode._stopTime !== Infinity) total += sourceNode._stopTime;
         }
 
@@ -737,10 +824,11 @@ export function visualiseVideoContextTimeline(videoContext: any, canvas: any, cu
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = "#999";
 
-    for (const node of videoContext._processingNodes) {
+    for (const node of videoContext["_processingNodes"]) {
         if (node.displayName !== TRANSITIONTYPE) continue;
-        for (const propertyName in node._transitions) {
-            for (const transition of node._transitions[propertyName]) {
+        const transitions = (node as TransitionNode)._transitions;
+        for (const propertyName in transitions) {
+            for (const transition of transitions[propertyName]) {
                 const tW = (transition.end - transition.start) * pixelsPerSecond;
                 const tH = h;
                 const tX = transition.start * pixelsPerSecond;
@@ -752,8 +840,8 @@ export function visualiseVideoContextTimeline(videoContext: any, canvas: any, cu
         }
     }
 
-    for (let i = 0; i < videoContext._sourceNodes.length; i++) {
-        const sourceNode = videoContext._sourceNodes[i];
+    for (let i = 0; i < sourceNodes.length; i++) {
+        const sourceNode = sourceNodes[i];
         let duration = sourceNode._stopTime - sourceNode._startTime;
         if (duration === Infinity) duration = videoContext.currentTime;
         const start = sourceNode._startTime;
@@ -774,8 +862,13 @@ export function visualiseVideoContextTimeline(videoContext: any, canvas: any, cu
     }
 }
 
+/** Anything the UpdateablesManager drives once per frame, with the elapsed seconds. */
+export interface Updateable {
+    _update(dt: number): void;
+}
+
 export class UpdateablesManager {
-    _updateables: any[];
+    _updateables: Updateable[];
     _useWebworker: boolean;
     _active: boolean;
     _previousRAFTime: number | undefined;
@@ -882,7 +975,7 @@ export class UpdateablesManager {
         }
     }
 
-    register(updateable: any) {
+    register(updateable: Updateable) {
         this._updateables.push(updateable);
         if (this._active === false) {
             this._active = true;
@@ -890,12 +983,12 @@ export class UpdateablesManager {
         }
     }
 
-    unregister(updateable: any) {
+    unregister(updateable: Updateable) {
         const index = this._updateables.indexOf(updateable);
         if (index !== -1) this._updateables.splice(index, 1);
     }
 }
 
-export function mediaElementHasSource({ src, srcObject }: { src?: string; srcObject?: any }) {
+export function mediaElementHasSource({ src, srcObject }: { src?: string; srcObject?: unknown }) {
     return !((src === "" || src === undefined) && srcObject == null);
 }

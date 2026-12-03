@@ -1,16 +1,30 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import EffectNode from "./effectnode";
+import type RenderGraph from "../rendergraph";
+import type { ProcessingNodeDefinition, ShaderPropertyValue } from "../types";
 
 const TYPE = "TransitionNode";
 
+interface Transition {
+    start: number;
+    end: number;
+    current: number;
+    target: number;
+    property: string;
+}
+
 class TransitionNode extends EffectNode {
-    _transitions: Record<string, any[]>;
-    _initialPropertyValues: Record<string, any>;
+    _transitions: Record<string, Transition[]>;
+    _initialPropertyValues: Record<string, ShaderPropertyValue>;
 
     /**
      * Initialise an instance of a TransitionNode. You should not instantiate this directly, but use VideoContest.createTransitonNode().
      */
-    constructor(gl: WebGLRenderingContext, renderGraph: any, definition: any) {
+    constructor(
+        gl: WebGLRenderingContext,
+        renderGraph: RenderGraph,
+        definition: ProcessingNodeDefinition
+    ) {
         super(gl, renderGraph, definition);
         this._transitions = {};
 
@@ -22,7 +36,7 @@ class TransitionNode extends EffectNode {
         this._displayName = TYPE;
     }
 
-    _doesTransitionFitOnTimeline(testTransition: any) {
+    _doesTransitionFitOnTimeline(testTransition: Transition) {
         if (this._transitions[testTransition.property] === undefined) return true;
         for (const transition of this._transitions[testTransition.property]) {
             if (testTransition.start > transition.start && testTransition.start < transition.end)
@@ -37,7 +51,7 @@ class TransitionNode extends EffectNode {
         return true;
     }
 
-    _insertTransitionInTimeline(transition: any) {
+    _insertTransitionInTimeline(transition: Transition) {
         if (this._transitions[transition.property] === undefined)
             this._transitions[transition.property] = [];
         this._transitions[transition.property].push(transition);
@@ -61,8 +75,8 @@ class TransitionNode extends EffectNode {
     transition(
         startTime: number,
         endTime: number,
-        currentValue: any,
-        targetValue: any,
+        currentValue: number,
+        targetValue: number,
         propertyName = "mix"
     ) {
         const transition = {
@@ -91,8 +105,8 @@ class TransitionNode extends EffectNode {
     transitionAt(
         startTime: number,
         endTime: number,
-        currentValue: any,
-        targetValue: any,
+        currentValue: number,
+        targetValue: number,
         propertyName = "mix"
     ) {
         const transition = {
@@ -112,7 +126,7 @@ class TransitionNode extends EffectNode {
      *
      * @param {String} propertyName - The name of the property to clear transitions on, if undefined clear all transitions on the node.
      */
-    clearTransitions(propertyName: string) {
+    clearTransitions(propertyName?: string) {
         if (propertyName === undefined) {
             this._transitions = {};
         } else {
@@ -145,8 +159,10 @@ class TransitionNode extends EffectNode {
 
     _update(currentTime: number) {
         super._update(currentTime);
+        // Properties are exposed as accessors on the node itself (see ProcessingNode).
+        const properties = this as unknown as Record<string, unknown>;
         for (const propertyName in this._transitions) {
-            let value = (this as any)[propertyName];
+            let value = properties[propertyName];
             if (this._transitions[propertyName].length > 0) {
                 value = this._transitions[propertyName][0].current;
             }
@@ -165,12 +181,12 @@ class TransitionNode extends EffectNode {
                         (this._currentTime - transition.start) /
                         (transition.end - transition.start);
                     transitionActive = true;
-                    (this as any)[propertyName] = transition.current + difference * progress;
+                    properties[propertyName] = transition.current + difference * progress;
                     break;
                 }
             }
 
-            if (!transitionActive) (this as any)[propertyName] = value;
+            if (!transitionActive) properties[propertyName] = value;
         }
     }
 }

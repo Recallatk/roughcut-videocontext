@@ -7,14 +7,16 @@ import {
     updateTexture
 } from "../utils.js";
 import { RenderException } from "../exceptions.js";
+import type RenderGraph from "../rendergraph";
+import type { ProcessingNodeDefinition, ShaderProperty, ShaderPropertyValue } from "../types";
 
 const TYPE = "ProcessingNode";
 
 class ProcessingNode extends GraphNode {
     _vertexShader: WebGLShader | null;
     _fragmentShader: WebGLShader | null;
-    _definition: any;
-    _properties: Record<string, any>;
+    _definition: ProcessingNodeDefinition;
+    _properties: Record<string, ShaderProperty>;
     _shaderInputsTextureUnitMapping: Array<{
         name: string;
         textureUnit: number;
@@ -37,10 +39,10 @@ class ProcessingNode extends GraphNode {
      */
     constructor(
         gl: WebGLRenderingContext,
-        renderGraph: any,
-        definition: any,
-        inputNames: any,
-        limitConnections: any
+        renderGraph: RenderGraph,
+        definition: ProcessingNodeDefinition,
+        inputNames: string[],
+        limitConnections: boolean
     ) {
         super(gl, renderGraph, inputNames, limitConnections);
         this._vertexShader = compileShader(gl, definition.vertexShader, gl.VERTEX_SHADER);
@@ -51,8 +53,8 @@ class ProcessingNode extends GraphNode {
         for (const propertyName in definition.properties) {
             let propertyValue = definition.properties[propertyName].value;
             //if an array then shallow copy it
-            if (Object.prototype.toString.call(propertyValue) === "[object Array]") {
-                propertyValue = definition.properties[propertyName].value.slice();
+            if (Array.isArray(propertyValue)) {
+                propertyValue = propertyValue.slice();
             }
             const propertyType = definition.properties[propertyName].type;
             this._properties[propertyName] = {
@@ -175,7 +177,7 @@ class ProcessingNode extends GraphNode {
      * var monoNode = ctx.effect(VideoContext.DEFINITIONS.MONOCHROME);
      * monoNode.setProperty("inputMix", [1.0,0.0,0.0]); //Just use red channel
      */
-    setProperty(name: string, value: any) {
+    setProperty(name: string, value: ShaderPropertyValue) {
         this._properties[name].value = value;
     }
 
@@ -203,7 +205,7 @@ class ProcessingNode extends GraphNode {
         for (const propertyName in this._properties) {
             const propertyValue = this._properties[propertyName].value;
             if (propertyValue instanceof Image) {
-                gl.deleteTexture(this._properties[propertyName].texture);
+                gl.deleteTexture(this._properties[propertyName].texture ?? null);
                 this._texture = null;
             }
         }
@@ -287,12 +289,12 @@ class ProcessingNode extends GraphNode {
         for (const propertyName in this._properties) {
             const propertyValue = this._properties[propertyName].value;
             const propertyType = this._properties[propertyName].type;
-            const propertyLocation = this._properties[propertyName].location;
+            const propertyLocation = this._properties[propertyName].location ?? null;
             if (propertyType !== "uniform") continue;
 
             if (typeof propertyValue === "number") {
                 gl.uniform1f(propertyLocation, propertyValue);
-            } else if (Object.prototype.toString.call(propertyValue) === "[object Array]") {
+            } else if (Array.isArray(propertyValue)) {
                 if (propertyValue.length === 1) {
                     gl.uniform1fv(propertyLocation, propertyValue);
                 } else if (propertyValue.length === 2) {
@@ -310,9 +312,9 @@ class ProcessingNode extends GraphNode {
                     );
                 }
             } else if (propertyValue instanceof Image) {
-                const texture = this._properties[propertyName].texture;
-                const textureUnit = this._properties[propertyName].textureUnit;
-                const textureUnitIndex = this._properties[propertyName].textureUnit;
+                const texture = this._properties[propertyName].texture ?? null;
+                const textureUnit = this._properties[propertyName].textureUnit!;
+                const textureUnitIndex = this._properties[propertyName].textureUnit!;
                 updateTexture(gl, texture, propertyValue);
 
                 gl.activeTexture(textureUnit);

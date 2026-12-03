@@ -2,6 +2,8 @@
 import ProcessingNode from "../ProcessingNodes/processingnode";
 import fragmentShader from "./destinationnode.frag";
 import vertexShader from "./destinationnode.vert";
+import type RenderGraph from "../rendergraph";
+import type { RenderableNode } from "../types";
 
 const TYPE = "DestinationNode";
 
@@ -13,7 +15,7 @@ class DestinationNode extends ProcessingNode {
      *
      * You should not instantiate this directly.
      */
-    constructor(gl: WebGLRenderingContext, renderGraph: any) {
+    constructor(gl: WebGLRenderingContext, renderGraph: RenderGraph) {
         const definition = {
             fragmentShader,
             vertexShader,
@@ -34,10 +36,10 @@ class DestinationNode extends ProcessingNode {
         gl.clearColor(0, 0, 0, 0.0); // green;
         gl.clear(gl.COLOR_BUFFER_BIT);
 
-        this.inputs.forEach((node: any) => {
+        this.inputs.forEach((node) => {
             super._render();
             //map the input textures input the node
-            const texture = node._texture;
+            const texture = (node as RenderableNode)._texture;
 
             for (const mapping of this._shaderInputsTextureUnitMapping) {
                 gl.activeTexture(mapping.textureUnit);

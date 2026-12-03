@@ -1,6 +1,8 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import ProcessingNode from "./processingnode";
 import { createElementTexture } from "../utils.js";
+import type RenderGraph from "../rendergraph";
+import type { ProcessingNodeDefinition, RenderableNode } from "../types";
 
 const TYPE = "CompositingNode";
 
@@ -10,7 +12,11 @@ class CompositingNode extends ProcessingNode {
     /**
      * Initialise an instance of a Compositing Node. You should not instantiate this directly, but use VideoContest.createCompositingNode().
      */
-    constructor(gl: WebGLRenderingContext, renderGraph: any, definition: any) {
+    constructor(
+        gl: WebGLRenderingContext,
+        renderGraph: RenderGraph,
+        definition: ProcessingNodeDefinition
+    ) {
         const placeholderTexture = createElementTexture(gl);
         gl.texImage2D(
             gl.TEXTURE_2D,
@@ -42,7 +48,7 @@ class CompositingNode extends ProcessingNode {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-        this.inputs.forEach((node: any) => {
+        this.inputs.forEach((node) => {
             if (node === undefined) return;
             // A cleared source texture is one transparent pixel: blending it leaves the
             // output unchanged, so skip the full-canvas draw (clips outside their window).
@@ -50,7 +56,7 @@ class CompositingNode extends ProcessingNode {
             super._render();
 
             //map the input textures input the node
-            const texture = node._texture;
+            const texture = (node as RenderableNode)._texture;
 
             for (const mapping of this._shaderInputsTextureUnitMapping) {
                 gl.activeTexture(mapping.textureUnit);

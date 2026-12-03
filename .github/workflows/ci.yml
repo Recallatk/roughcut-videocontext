@@ -27,7 +27,7 @@ jobs:
               run: npm run lint
 
             - name: Format check
-              run: npx prettier --check '{src,test}/**/*.js'
+              run: npx prettier --check '{src,test}/**/*.{js,ts}'
 
             - name: Unit tests
               run: npm run test-unit

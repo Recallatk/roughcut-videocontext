@@ -1,9 +1,10 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
+import type RenderGraph from "./rendergraph";
 
 const TYPE = "GraphNode";
 
 class GraphNode {
-    _renderGraph: any;
+    _renderGraph: RenderGraph;
     _limitConnections: boolean;
     _inputNames: string[];
     _destroyed: boolean;
@@ -16,7 +17,7 @@ class GraphNode {
      */
     constructor(
         gl: WebGLRenderingContext | null,
-        renderGraph: any,
+        renderGraph: RenderGraph,
         inputNames: string[],
         limitConnections = false
     ) {
@@ -67,12 +68,11 @@ class GraphNode {
      *
      * @return {GraphNode[]} An array of nodes which connect to this node.
      */
-    get inputs() {
-        let result = this._renderGraph.getInputsForNode(this);
-        result = result.filter(function (n: any) {
+    get inputs(): GraphNode[] {
+        const result = this._renderGraph.getInputsForNode(this);
+        return result.filter(function (n): n is GraphNode {
             return n !== undefined;
         });
-        return result;
     }
 
     /**
@@ -100,7 +100,7 @@ class GraphNode {
      * @param {(number| String)} [targetPort] - the port on the targetNode to connect to, this can be an index, a string identifier, or undefined (in which case the next available port will be connected to).
      *
      */
-    connect(targetNode: any, targetPort?: any) {
+    connect(targetNode: GraphNode, targetPort?: string | number) {
         return this._renderGraph.registerConnection(this, targetNode, targetPort);
     }
 
@@ -110,10 +110,10 @@ class GraphNode {
      * @param {GraphNode} [targetNode] - the node to disconnect from. If undefined, disconnect from all nodes.
      *
      */
-    disconnect(targetNode?: any) {
+    disconnect(targetNode?: GraphNode) {
         if (targetNode === undefined) {
             const toRemove = this._renderGraph.getOutputsForNode(this);
-            toRemove.forEach((target: any) => this._renderGraph.unregisterConnection(this, target));
+            toRemove.forEach((target) => this._renderGraph.unregisterConnection(this, target));
             if (toRemove.length > 0) return true;
             return false;
         }

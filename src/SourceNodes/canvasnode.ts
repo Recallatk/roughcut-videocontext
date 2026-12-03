@@ -1,5 +1,6 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import SourceNode, { SOURCENODESTATE } from "./sourcenode";
+import type RenderGraph from "../rendergraph";
 
 const TYPE = "CanvasNode";
 class CanvasNode extends SourceNode {
@@ -10,9 +11,9 @@ class CanvasNode extends SourceNode {
      * This should not be called directly, but created through a call to videoContext.createCanvasNode();
      */
     constructor(
-        canvas: any,
+        canvas: HTMLCanvasElement,
         gl: WebGLRenderingContext | null,
-        renderGraph: any,
+        renderGraph: RenderGraph,
         currentTime: number,
         preloadTime = 4
     ) {

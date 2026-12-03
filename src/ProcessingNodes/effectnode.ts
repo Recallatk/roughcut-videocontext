@@ -1,6 +1,8 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import ProcessingNode from "./processingnode";
 import { createElementTexture } from "../utils.js";
+import type RenderGraph from "../rendergraph";
+import type { ProcessingNodeDefinition, RenderableNode } from "../types";
 
 const TYPE = "EffectNode";
 
@@ -10,7 +12,11 @@ class EffectNode extends ProcessingNode {
     /**
      * Initialise an instance of an EffectNode. You should not instantiate this directly, but use VideoContest.createEffectNode().
      */
-    constructor(gl: WebGLRenderingContext, renderGraph: any, definition: any) {
+    constructor(
+        gl: WebGLRenderingContext,
+        renderGraph: RenderGraph,
+        definition: ProcessingNodeDefinition
+    ) {
         const placeholderTexture = createElementTexture(gl);
         gl.texImage2D(
             gl.TEXTURE_2D,
@@ -51,8 +57,9 @@ class EffectNode extends ProcessingNode {
         for (let i = 0; i < this._shaderInputsTextureUnitMapping.length; i++) {
             let inputTexture = this._placeholderTexture;
             const textureUnit = this._shaderInputsTextureUnitMapping[i].textureUnit;
-            if (i < inputs.length && inputs[i] !== undefined) {
-                inputTexture = inputs[i]._texture;
+            const input = inputs[i];
+            if (i < inputs.length && input !== undefined) {
+                inputTexture = (input as RenderableNode)._texture;
             }
 
             gl.activeTexture(textureUnit);

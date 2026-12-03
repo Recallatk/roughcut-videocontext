@@ -1,5 +1,6 @@
 import VideoElementCacheItem from "./videoelementcacheitem";
 import { mediaElementHasSource } from "./utils";
+import type MediaNode from "./SourceNodes/medianode";
 
 class VideoElementCache {
     _cacheItems: VideoElementCacheItem[];
@@ -37,7 +38,7 @@ class VideoElementCache {
      *
      * @param {Object} mediaNode A `MediaNode` instance
      */
-    getElementAndLinkToNode(mediaNode: any) {
+    getElementAndLinkToNode(mediaNode: MediaNode) {
         // Try and get an already intialised element.
         for (const cacheItem of this._cacheItems) {
             // For some reason an uninitialised videoElement has its sr attribute set to the windows href. Hence the below check.
@@ -62,7 +63,7 @@ class VideoElementCache {
      *
      * @param {VideoElement} element The element to unlink from any media nodes
      */
-    unlinkNodeFromElement(element: HTMLVideoElement) {
+    unlinkNodeFromElement(element: HTMLMediaElement) {
         for (const cacheItem of this._cacheItems) {
             // Unlink the node from the element
             if (element === cacheItem._element) {

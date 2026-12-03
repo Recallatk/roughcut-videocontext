@@ -13,12 +13,41 @@ import TransitionNode from "./ProcessingNodes/transitionnode.js";
 import RenderGraph from "./rendergraph.js";
 import VideoElementCache from "./videoelementcache.js";
 import DEFINITIONS from "./Definitions/definitions.js";
+import type GraphNode from "./graphnode.js";
+import type SourceNode from "./SourceNodes/sourcenode.js";
+import type ProcessingNode from "./ProcessingNodes/processingnode.js";
+import type { MediaElementAttributes } from "./SourceNodes/medianode.js";
+import type { ProcessingNodeDefinition, SourceNodeSource } from "./types.js";
 
 const updateablesManager = new UpdateablesManager();
 
 function isDocumentHidden() {
     return typeof document !== "undefined" && document.hidden === true;
 }
+
+/**
+ * Video Context States
+ * @readonly
+ */
+const STATE = Object.freeze({
+    PLAYING: 0,
+    PAUSED: 1,
+    STALLED: 2,
+    ENDED: 3,
+    BROKEN: 4
+} as const);
+
+/**
+ * Video Context Events
+ * @readonly
+ */
+const EVENTS = Object.freeze({
+    UPDATE: "update",
+    STALLED: "stalled",
+    ENDED: "ended",
+    CONTENT: "content",
+    NOCONTENT: "nocontent"
+} as const);
 
 export interface VideoContextOptions {
     manualUpdate?: boolean;
@@ -47,9 +76,9 @@ export default class VideoContext {
     private _videoElementCache: VideoElementCache | undefined;
     private _id!: string;
     private _renderGraph!: RenderGraph;
-    private _sourceNodes!: any[];
-    private _processingNodes!: any[];
-    private _timeline!: any[];
+    private _sourceNodes!: SourceNode[];
+    private _processingNodes!: ProcessingNode[];
+    private _timeline!: unknown[];
     private _currentTime!: number;
     private _state!: number;
     private _playbackRate!: number;
@@ -72,14 +101,8 @@ export default class VideoContext {
     // ---------------------------------------------------------------------------
     // Static member declarations (assigned below class definition)
     // ---------------------------------------------------------------------------
-    static readonly STATE: { PLAYING: 0; PAUSED: 1; STALLED: 2; ENDED: 3; BROKEN: 4 };
-    static readonly EVENTS: {
-        UPDATE: "update";
-        STALLED: "stalled";
-        ENDED: "ended";
-        CONTENT: "content";
-        NOCONTENT: "nocontent";
-    };
+    static readonly STATE: typeof STATE;
+    static readonly EVENTS: typeof EVENTS;
     /**
      * Import a simple EDL (Edit Decision List) playlist into the VideoContext.
      * @param {VideoContext} ctx - The VideoContext instance to import into.
@@ -176,9 +199,7 @@ export default class VideoContext {
         this._wasDocumentHidden = false;
 
         this._callbacks = new Map();
-        Object.keys(VideoContext.EVENTS).forEach((name) =>
-            this._callbacks.set((VideoContext.EVENTS as any)[name], [])
-        );
+        Object.values(VideoContext.EVENTS).forEach((event) => this._callbacks.set(event, []));
 
         this._timelineCallbacks = [];
 
@@ -453,8 +474,9 @@ export default class VideoContext {
         }
         for (const node of this._sourceNodes) {
             if (node.constructor.name === VIDEOTYPE) {
-                node._globalPlaybackRate = rate;
-                node._playbackRateUpdated = true;
+                const videoNode = node as VideoNode;
+                videoNode._globalPlaybackRate = rate;
+                videoNode._playbackRateUpdated = true;
             }
         }
         this._playbackRate = rate;
@@ -543,7 +565,12 @@ export default class VideoContext {
      * var ctx = new VideoContext(canvasElement);
      * var videoNode = ctx.video("bigbuckbunny.mp4");
      */
-    video(src: any, sourceOffset = 0, preloadTime = 4, videoElementAttributes = {}) {
+    video(
+        src: SourceNodeSource,
+        sourceOffset = 0,
+        preloadTime = 4,
+        videoElementAttributes: MediaElementAttributes = {}
+    ) {
         const videoNode = new VideoNode(
             src,
             this._gl,
@@ -572,7 +599,12 @@ export default class VideoContext {
      * var ctx = new VideoContext(canvasElement);
      * var audioNode = ctx.audio("ziggystardust.mp3");
      */
-    audio(src: any, sourceOffset = 0, preloadTime = 4, audioElementAttributes = {}) {
+    audio(
+        src: SourceNodeSource,
+        sourceOffset = 0,
+        preloadTime = 4,
+        audioElementAttributes: MediaElementAttributes = {}
+    ) {
         const audioNode = new AudioNode(
             src,
             this._gl,
@@ -606,7 +638,11 @@ export default class VideoContext {
      * var ctx = new VideoContext(canvasElement);
      * var imageNode = ctx.image(imageElement);
      */
-    image(src: any, preloadTime = 4, imageElementAttributes = {}) {
+    image(
+        src: SourceNodeSource,
+        preloadTime = 4,
+        imageElementAttributes: Record<string, unknown> = {}
+    ) {
         const imageNode = new ImageNode(
             src,
             this._gl,
@@ -624,7 +660,7 @@ export default class VideoContext {
      * @param {Canvas} src - The canvas element to create the canvas node from.
      * @return {CanvasNode} A new canvas node.
      */
-    canvas(canvas: any) {
+    canvas(canvas: HTMLCanvasElement) {
         const canvasNode = new CanvasNode(canvas, this._gl, this._renderGraph, this._currentTime);
         this._sourceNodes.push(canvasNode);
         return canvasNode;
@@ -635,7 +671,7 @@ export default class VideoContext {
      * @param {Object} definition - this is an object defining the shaders, inputs, and properties of the compositing node to create. Builtin definitions can be found by accessing VideoContext.DEFINITIONS.
      * @return {EffectNode} A new effect node created from the passed definition
      */
-    effect(definition: any) {
+    effect(definition: ProcessingNodeDefinition) {
         const effectNode = new EffectNode(this._gl!, this._renderGraph, definition);
         this._processingNodes.push(effectNode);
         return effectNode;
@@ -703,7 +739,7 @@ export default class VideoContext {
      * trackNode.connect(ctx.destination);
      *
      */
-    compositor(definition: any) {
+    compositor(definition: ProcessingNodeDefinition) {
         const compositingNode = new CompositingNode(this._gl!, this._renderGraph, definition);
         this._processingNodes.push(compositingNode);
         return compositingNode;
@@ -715,7 +751,17 @@ export default class VideoContext {
      * @param {Object} src
      * @param  {...any} options
      */
-    customSourceNode(CustomSourceNode: any, src: any, ...options: any[]) {
+    customSourceNode<T extends SourceNode, Options extends unknown[]>(
+        CustomSourceNode: new (
+            src: SourceNodeSource,
+            gl: WebGLRenderingContext | null,
+            renderGraph: RenderGraph,
+            currentTime: number,
+            ...options: Options
+        ) => T,
+        src: SourceNodeSource,
+        ...options: Options
+    ) {
         const customSourceNode = new CustomSourceNode(
             src,
             this._gl,
@@ -805,13 +851,13 @@ export default class VideoContext {
      * //start playback
      * ctx.play();
      */
-    transition(definition: any) {
+    transition(definition: ProcessingNodeDefinition) {
         const transitionNode = new TransitionNode(this._gl!, this._renderGraph, definition);
         this._processingNodes.push(transitionNode);
         return transitionNode;
     }
 
-    private _isSourceNodeActive(sourceNode: any, currentTime = this._currentTime) {
+    private _isSourceNodeActive(sourceNode: SourceNode, currentTime = this._currentTime) {
         const startTime = sourceNode.startTime;
         const stopTime = sourceNode.stopTime;
 
@@ -852,7 +898,11 @@ export default class VideoContext {
         this._update(dt);
     }
 
-    private _update(dt: number) {
+    /**
+     * Advance the context by dt seconds. Not private: UpdateablesManager calls it every frame.
+     * @internal
+     */
+    _update(dt: number) {
         //Remove any destroyed nodes
         this._sourceNodes = this._sourceNodes.filter((sourceNode) => {
             if (!sourceNode.destroyed) return sourceNode;
@@ -892,7 +942,7 @@ export default class VideoContext {
 
             if (this._state === VideoContext.STATE.PLAYING) {
                 //Handle timeline callbacks.
-                const activeCallbacks = new Map();
+                const activeCallbacks = new Map<number, VideoContext["_timelineCallbacks"]>();
                 for (const callback of this._timelineCallbacks) {
                     if (
                         callback.time >= this.currentTime &&
@@ -901,7 +951,7 @@ export default class VideoContext {
                         //group the callbacks by time
                         if (!activeCallbacks.has(callback.time))
                             activeCallbacks.set(callback.time, []);
-                        activeCallbacks.get(callback.time).push(callback);
+                        activeCallbacks.get(callback.time)!.push(callback);
                     }
                 }
 
@@ -913,7 +963,7 @@ export default class VideoContext {
 
                 for (const t of timeIntervals) {
                     const callbacks = activeCallbacks.get(t)!;
-                    callbacks.sort(function (a: any, b: any) {
+                    callbacks.sort(function (a, b) {
                         return a.ordering - b.ordering;
                     });
                     for (const callback of callbacks) {
@@ -1016,12 +1066,12 @@ export default class VideoContext {
              * TL;DR Future matt - refactor this.
              *
              */
-            const sortedNodes = [];
+            const sortedNodes: GraphNode[] = [];
             const connections = this._renderGraph.connections.slice();
             const nodes = RenderGraph.getInputlessNodes(connections);
 
             while (nodes.length > 0) {
-                const node = nodes.pop();
+                const node = nodes.pop()!;
                 sortedNodes.push(node);
                 for (const edge of RenderGraph.outputEdgesFor(node, connections)) {
                     const index = connections.indexOf(edge);
@@ -1032,10 +1082,13 @@ export default class VideoContext {
                 }
             }
 
+            const sourceNodes: readonly GraphNode[] = this._sourceNodes;
             for (const node of sortedNodes) {
-                if (this._sourceNodes.indexOf(node) === -1) {
-                    node._update(this._currentTime);
-                    node._render();
+                if (sourceNodes.indexOf(node) === -1) {
+                    // Every node that is not a source is a processing or destination node.
+                    const processingNode = node as ProcessingNode;
+                    processingNode._update(this._currentTime);
+                    processingNode._render();
                 }
             }
             this._commitRenderState();
@@ -1108,9 +1161,7 @@ export default class VideoContext {
             clearTimeout(this._seekDebounceTimer);
             this._seekDebounceTimer = null;
         }
-        Object.keys(VideoContext.EVENTS).forEach((name) =>
-            this._callbacks.set((VideoContext.EVENTS as any)[name], [])
-        );
+        Object.values(VideoContext.EVENTS).forEach((event) => this._callbacks.set(event, []));
         this._timelineCallbacks = [];
     }
 
@@ -1143,28 +1194,9 @@ export default class VideoContext {
     }
 }
 
-/**
- * Video Context States
- * @readonly
- */
-(VideoContext as any).STATE = Object.freeze({
-    PLAYING: 0,
-    PAUSED: 1,
-    STALLED: 2,
-    ENDED: 3,
-    BROKEN: 4
-});
-
-/**
- * Video Context Events
- * @readonly
- */
-(VideoContext as any).EVENTS = Object.freeze({
-    UPDATE: "update",
-    STALLED: "stalled",
-    ENDED: "ended",
-    CONTENT: "content",
-    NOCONTENT: "nocontent"
-});
+// Assigned here rather than as static initialisers, which the build would emit as
+// ES2022 static blocks. The casts drop `readonly` for this one-time assignment.
+(VideoContext as { STATE: typeof STATE }).STATE = STATE;
+(VideoContext as { EVENTS: typeof EVENTS }).EVENTS = EVENTS;
 
 VideoContext.importSimpleEDL = importSimpleEDL;

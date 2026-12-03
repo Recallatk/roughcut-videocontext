@@ -1,10 +1,12 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import SourceNode, { SOURCENODESTATE } from "./sourcenode";
+import type RenderGraph from "../rendergraph";
+import type { SourceNodeSource } from "../types";
 
 const TYPE = "CanvasNode";
 class ImageNode extends SourceNode {
     _preloadTime: number;
-    _attributes: Record<string, any>;
+    _attributes: Record<string, unknown>;
     _textureUploaded: boolean;
     _image: HTMLImageElement | undefined;
 
@@ -13,12 +15,12 @@ class ImageNode extends SourceNode {
      * This should not be called directly, but created through a call to videoContext.createImageNode();
      */
     constructor(
-        src: any,
+        src: SourceNodeSource,
         gl: WebGLRenderingContext | null,
-        renderGraph: any,
+        renderGraph: RenderGraph,
         currentTime: number,
         preloadTime = 4,
-        attributes = {}
+        attributes: Record<string, unknown> = {}
     ) {
         super(src, gl, renderGraph, currentTime);
         this._preloadTime = preloadTime;
@@ -31,11 +33,17 @@ class ImageNode extends SourceNode {
         return this._elementURL;
     }
 
+    /** Copy the user's element attributes onto the image. */
+    _applyAttributes(image: HTMLImageElement) {
+        const target = image as unknown as Record<string, unknown>;
+        for (const key in this._attributes) {
+            target[key] = this._attributes[key];
+        }
+    }
+
     _load() {
         if (this._image !== undefined) {
-            for (const key in this._attributes) {
-                (this._image as any)[key] = this._attributes[key];
-            }
+            this._applyAttributes(this._image);
             return;
         }
         if (this._isResponsibleForElementLifeCycle) {
@@ -63,9 +71,7 @@ class ImageNode extends SourceNode {
                 console.error("ImageNode failed to load. url:", this._elementURL);
             };
 
-            for (const key in this._attributes) {
-                (this._image as any)[key] = this._attributes[key];
-            }
+            this._applyAttributes(this._image);
         }
         this._image!.onerror = () => {
             console.debug("Error with element", this._image);

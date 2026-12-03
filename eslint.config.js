@@ -47,8 +47,7 @@ export default tseslint.config(
             "linebreak-style": ["error", "unix"],
             semi: ["error", "always"],
             "no-console": 0,
-            // Relax rules that conflict with the gradual migration approach
-            "@typescript-eslint/no-explicit-any": "warn",
+            "@typescript-eslint/no-explicit-any": "error",
             "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
             "@typescript-eslint/no-require-imports": "error"
         }

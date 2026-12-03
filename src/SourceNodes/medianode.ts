@@ -1,5 +1,8 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import SourceNode, { SOURCENODESTATE } from "./sourcenode";
+import type RenderGraph from "../rendergraph";
+import type VideoElementCache from "../videoelementcache";
+import type { SourceNodeSource } from "../types";
 
 type DebugMetrics = {
     callbackCount: number;
@@ -9,18 +12,25 @@ type DebugMetrics = {
     skippedFrames: number;
 };
 
+/** Attributes copied onto the media element when it loads. */
+export type MediaElementAttributes = { volume?: number; loop?: boolean } & Record<string, unknown>;
+
+/** A rejection from HTMLMediaElement.play(), normally a DOMException. */
+type PlayError = { name?: unknown };
+
 class MediaNode extends SourceNode {
+    declare _element?: HTMLMediaElement;
     _preloadTime: number;
     _sourceOffset: number;
     _globalPlaybackRate: number;
-    _mediaElementCache: any;
+    _mediaElementCache: VideoElementCache | undefined;
     _playbackRate: number;
     _playbackRateUpdated: boolean;
-    _attributes: Record<string, any>;
+    _attributes: MediaElementAttributes & { volume: number };
     _loopElement: boolean;
     _isElementPlaying: boolean;
     _loadTriggered!: boolean;
-    _elementType!: string;
+    _elementType!: "video" | "audio";
     _hasNewFrame: boolean;
     _rvfcHandle: number | null;
     _debugMetrics!: DebugMetrics;
@@ -30,15 +40,15 @@ class MediaNode extends SourceNode {
      * This should not be called directly, but extended by other Node Types which use a `HTMLMediaElement`.
      */
     constructor(
-        src: any,
+        src: SourceNodeSource,
         gl: WebGLRenderingContext | null,
-        renderGraph: any,
+        renderGraph: RenderGraph,
         currentTime: number,
         globalPlaybackRate = 1.0,
         sourceOffset = 0,
         preloadTime = 4,
-        mediaElementCache: any = undefined,
-        attributes = {}
+        mediaElementCache: VideoElementCache | undefined = undefined,
+        attributes: MediaElementAttributes = {}
     ) {
         super(src, gl, renderGraph, currentTime);
         this._preloadTime = preloadTime;
@@ -70,7 +80,7 @@ class MediaNode extends SourceNode {
                 this._element.pause();
             } else {
                 if (this._state === SOURCENODESTATE.playing) {
-                    this._element.play().catch((e: any) => {
+                    this._element.play().catch((e: PlayError) => {
                         if (e.name === "AbortError") return;
                         // Resume failed (e.g. NotAllowedError) — mark as not playing
                         // so the next update can retry or the caller can intervene.
@@ -132,13 +142,14 @@ class MediaNode extends SourceNode {
             if (window.MediaStream !== undefined && this._elementURL instanceof MediaStream) {
                 this._element.srcObject = this._elementURL;
             } else {
-                this._element.src = this._elementURL;
+                this._element.src = this._elementURL as string;
             }
         }
         // at this stage either the user or the element cache should have provided an element
         if (this._element) {
+            const element = this._element as unknown as Record<string, unknown>;
             for (const key in this._attributes) {
-                this._element[key] = this._attributes[key];
+                element[key] = this._attributes[key];
             }
 
             let currentTimeOffset = 0;
@@ -194,7 +205,8 @@ class MediaNode extends SourceNode {
          * it gets called a lot of time
          */
         if (shouldPollForElementReadyState) {
-            if (this._element.readyState > 3 && !this._element.seeking) {
+            const element = this._element!;
+            if (element.readyState > 3 && !element.seeking) {
                 // at this point the element has enough data for current playback position
                 // and at least a couple of frames into the future
 
@@ -203,7 +215,7 @@ class MediaNode extends SourceNode {
                 // too many things at once
                 if (this._loopElement === false) {
                     if (this._stopTime === Infinity || this._stopTime == undefined) {
-                        this._stopTime = this._startTime + this._element.duration;
+                        this._stopTime = this._startTime + element.duration;
                         this._triggerCallbacks("durationchange", this.duration);
                     }
                 }
@@ -225,7 +237,7 @@ class MediaNode extends SourceNode {
 
     _cancelVideoFrameCallback() {
         if (this._rvfcHandle !== null && this._element) {
-            this._element.cancelVideoFrameCallback(this._rvfcHandle);
+            (this._element as HTMLVideoElement).cancelVideoFrameCallback(this._rvfcHandle);
         }
         this._rvfcHandle = null;
     }
@@ -236,12 +248,14 @@ class MediaNode extends SourceNode {
             (this._elementURL instanceof MediaStream ||
                 this._element?.srcObject instanceof MediaStream);
 
+        // The methods are checked at runtime: not every browser has them.
+        const element = this._element as Partial<HTMLVideoElement> | undefined;
         return (
             this._elementType === "video" &&
             !isMediaStreamSource &&
-            this._element !== undefined &&
-            typeof this._element.requestVideoFrameCallback === "function" &&
-            typeof this._element.cancelVideoFrameCallback === "function"
+            element !== undefined &&
+            typeof element.requestVideoFrameCallback === "function" &&
+            typeof element.cancelVideoFrameCallback === "function"
         );
     }
 
@@ -250,7 +264,7 @@ class MediaNode extends SourceNode {
         if (!this._usesVideoFrameCallback || this._rvfcHandle !== null) {
             return;
         }
-        this._rvfcHandle = this._element.requestVideoFrameCallback(
+        this._rvfcHandle = (this._element as HTMLVideoElement).requestVideoFrameCallback(
             (_now: number, metadata: { mediaTime: number; presentedFrames: number }) => {
                 this._hasNewFrame = true;
                 this._rvfcHandle = null;
@@ -288,7 +302,7 @@ class MediaNode extends SourceNode {
         super._unload();
         if (this._isResponsibleForElementLifeCycle && this._element !== undefined) {
             this._element.removeAttribute("src");
-            this._element.srcObject = undefined;
+            this._element.srcObject = null;
             this._element.load();
             for (const key in this._attributes) {
                 this._element.removeAttribute(key);
@@ -316,7 +330,7 @@ class MediaNode extends SourceNode {
         if (this.state === SOURCENODESTATE.playing || this.state === SOURCENODESTATE.paused) {
             if (this._element === undefined) this._load();
             const relativeTime = this._currentTime - this._startTime + this._sourceOffset;
-            this._element.currentTime = relativeTime;
+            this._element!.currentTime = relativeTime;
             this._ready = false;
             if (this.state === SOURCENODESTATE.playing) this._registerVideoFrameCallback();
         }
@@ -352,14 +366,15 @@ class MediaNode extends SourceNode {
             this._load();
 
         if (this._state === SOURCENODESTATE.playing) {
+            const element = this._element!;
             if (this._playbackRateUpdated) {
-                this._element.playbackRate = this._globalPlaybackRate * this._playbackRate;
+                element.playbackRate = this._globalPlaybackRate * this._playbackRate;
                 this._playbackRateUpdated = false;
             }
             if (!this._isElementPlaying) {
                 this._isElementPlaying = true; // set optimistically to prevent double-call
                 this._registerVideoFrameCallback();
-                this._element.play().catch((e: any) => {
+                element.play().catch((e: PlayError) => {
                     // Always reset the flag — either we retry (AbortError) or we enter
                     // the error state.  Never leave _isElementPlaying stuck true.
                     this._cancelVideoFrameCallback();
@@ -377,13 +392,13 @@ class MediaNode extends SourceNode {
                     this._triggerCallbacks("error");
                 });
                 if (this._stretchPaused) {
-                    this._element.pause();
+                    element.pause();
                 }
             }
             return true;
         } else if (this._state === SOURCENODESTATE.paused) {
             this._cancelVideoFrameCallback();
-            this._element.pause();
+            this._element!.pause();
             this._isElementPlaying = false;
             return true;
         } else if (this._state === SOURCENODESTATE.ended && this._element !== undefined) {

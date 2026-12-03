@@ -1,4 +1,5 @@
 import { SOURCENODESTATE } from "./SourceNodes/sourcenode";
+import type MediaNode from "./SourceNodes/medianode";
 
 /**
  * A video element item created and managed by the `VideoElementCache`.
@@ -10,8 +11,8 @@ import { SOURCENODESTATE } from "./SourceNodes/sourcenode";
  */
 class VideoElementCacheItem {
     _element: HTMLVideoElement;
-    _node: any;
-    constructor(node = null) {
+    _node: MediaNode | null;
+    constructor(node: MediaNode | null = null) {
         this._element = this._createElement();
         this._node = node;
     }
@@ -32,7 +33,7 @@ class VideoElementCacheItem {
         this._element = element;
     }
 
-    linkNode(node: any) {
+    linkNode(node: MediaNode) {
         this._node = node;
     }
 

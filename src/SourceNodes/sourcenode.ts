@@ -1,6 +1,8 @@
 //Matthew Shotton, R&D User Experience,© BBC 2015
 import { updateTexture, clearTexture, createElementTexture } from "../utils.js";
 import GraphNode from "../graphnode";
+import type RenderGraph from "../rendergraph";
+import type { SourceElement, SourceNodeSource } from "../types";
 
 const STATE = {
     waiting: 0,
@@ -13,8 +15,11 @@ const STATE = {
 
 const TYPE = "SourceNode";
 
+/** Called with the node that fired the event, plus event data for "seek", "render" and "durationchange". */
+export type SourceNodeCallback = (node: SourceNode, data?: unknown) => void;
+
 class SourceNode extends GraphNode {
-    _element: any;
+    _element?: SourceElement;
     _elementURL: string | MediaStream | undefined;
     _isResponsibleForElementLifeCycle: boolean;
     _state: number;
@@ -25,7 +30,7 @@ class SourceNode extends GraphNode {
     _loadCalled: boolean;
     _stretchPaused: boolean;
     _texture: WebGLTexture | null;
-    _callbacks: Array<{ type: string; func: (...args: any[]) => void }>;
+    _callbacks: Array<{ type: string; func: SourceNodeCallback }>;
     _renderPaused: boolean;
     _hasNewFrame: boolean | undefined;
     _usesVideoFrameCallback: boolean;
@@ -36,7 +41,12 @@ class SourceNode extends GraphNode {
      * Initialise an instance of a SourceNode.
      * This is the base class for other Nodes which generate media to be passed into the processing pipeline.
      */
-    constructor(src: any, gl: WebGLRenderingContext | null, renderGraph: any, currentTime: number) {
+    constructor(
+        src: SourceNodeSource,
+        gl: WebGLRenderingContext | null,
+        renderGraph: RenderGraph,
+        currentTime: number
+    ) {
         super(gl, renderGraph, [], true);
         this._element = undefined;
         this._elementURL = undefined;
@@ -50,7 +60,7 @@ class SourceNode extends GraphNode {
             this._elementURL = src;
         } else {
             //use the passed element to create the SourceNode
-            this._element = src;
+            this._element = src as SourceElement;
             this._isResponsibleForElementLifeCycle = false;
         }
 
@@ -190,7 +200,7 @@ class SourceNode extends GraphNode {
      * videoNode.registerCallback("ended", function(){"video has eneded"});
      *
      */
-    registerCallback(type: string, func: (...args: any[]) => void) {
+    registerCallback(type: string, func: SourceNodeCallback) {
         this._callbacks.push({ type: type, func: func });
     }
 
@@ -209,7 +219,7 @@ class SourceNode extends GraphNode {
      * videoNode.unregisterCallback(); //remove all of the three callbacks.
      *
      */
-    unregisterCallback(func?: (...args: any[]) => void) {
+    unregisterCallback(func?: SourceNodeCallback) {
         const toRemove = [];
         for (const callback of this._callbacks) {
             if (func === undefined) {
@@ -224,7 +234,7 @@ class SourceNode extends GraphNode {
         }
     }
 
-    _triggerCallbacks(type: string, data?: any) {
+    _triggerCallbacks(type: string, data?: unknown) {
         for (const callback of this._callbacks) {
             if (callback.type === type) {
                 if (data !== undefined) {
@@ -427,9 +437,11 @@ class SourceNode extends GraphNode {
         //update this source nodes texture
         if (this._element === undefined || this._ready === false) return true;
 
+        // Nodes whose element cannot be drawn (audio) pass triggerTextureUpdate = false.
+        const element = this._element as TexImageSource;
         if (!this._renderPaused && this._state === STATE.paused) {
             if (triggerTextureUpdate) {
-                updateTexture(this._gl, this._texture, this._element);
+                updateTexture(this._gl, this._texture, element);
                 this._textureChanged = true;
                 this._textureIsCleared = false;
                 if (this._usesVideoFrameCallback) this._hasNewFrame = false;
@@ -441,7 +453,7 @@ class SourceNode extends GraphNode {
                 triggerTextureUpdate &&
                 (!this._usesVideoFrameCallback || this._hasNewFrame === true)
             ) {
-                updateTexture(this._gl, this._texture, this._element);
+                updateTexture(this._gl, this._texture, element);
                 this._textureChanged = true;
                 this._textureIsCleared = false;
                 if (this._usesVideoFrameCallback) this._hasNewFrame = false;
